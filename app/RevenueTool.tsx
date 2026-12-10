@@ -848,17 +848,38 @@ async function createHighResImage(stores: Store[], displayDate: string) {
 
 function StoreLookup({ rows }: { rows: StoreComparison[] }) {
   const [index, setIndex] = useState("");
-  const entry = index === "" ? undefined : rows[Number(index)];
+  const [query, setQuery] = useState("");
+  const normalize = (name: string) => name.normalize("NFKC").replace(/\s+/g, "").toLowerCase();
+  const keyword = normalize(query);
+  const matches = keyword ? rows.map(({ result }, i) => ({ result, i })).filter(({ result }) => {
+    const name = normalize(result.storeName);
+    const shortName = name.replace(/\([^()]*\)/g, "").replace(/店$/, "") + "店";
+    return name.includes(keyword) || shortName.includes(keyword);
+  }) : [];
+  const selected = keyword && matches.length === 1 ? String(matches[0].i) : index;
+  const entry = selected === "" ? undefined : rows[Number(selected)];
   const sources = entry ? [entry.daily, ...(entry.cashier.length ? entry.cashier : [null]), entry.result] : [];
   const amount = (n: number) => n.toLocaleString("zh-CN", { maximumFractionDigits: 6 });
   return (
     <details className="store-lookup">
       <summary>门店核对</summary>
+      <label htmlFor="lookup-search">搜索门店</label>
+      <input id="lookup-search" type="search" placeholder="输入门店名称" autoComplete="off" value={query}
+        onChange={event => { setQuery(event.target.value); setIndex(""); }} />
+      {keyword ? <>
+        <p role="status" className="lookup-message">{matches.length ? `找到 ${matches.length} 家门店` : "没有找到门店，试试更短的店名"}</p>
+        {matches.length > 1 && <div className="lookup-matches">
+          {matches.map(({ result, i }) => <button type="button" key={i} aria-pressed={String(i) === selected}
+            onClick={() => setIndex(String(i))}>{result.region} · {result.storeName}</button>)}
+        </div>}
+        {entry && <strong className="lookup-name">{entry.result.region} · {entry.result.storeName}</strong>}
+      </> : <>
       <label htmlFor="lookup-store">选择门店</label>
       <select id="lookup-store" value={index} onChange={event => setIndex(event.target.value)}>
         <option value="">请选择门店</option>
         {rows.map(({ result }, i) => <option key={i} value={i}>{result.region} · {result.storeName}</option>)}
       </select>
+      </>}
       {entry?.cashier.map((s, i) => <div className="lookup-note" key={i}>
         {s.reportedTotal && <p>收银填报总额{entry.cashier.length > 1 ? `（记录 ${i + 1}）` : ""}　{s.reportedTotal} 元</p>}
         {s.invalidAmounts?.map((line, j) => <p key={j}>{line}</p>)}

@@ -667,6 +667,12 @@ footer > span {
 .store-lookup { margin-top: 16px; border: 1px solid var(--line); background: var(--field); border-radius: 16px; padding: 0 12px; }
 .store-lookup summary { padding: 12px 0; font-weight: 700; cursor: pointer; }
 .store-lookup label { display: block; margin: 4px 0; font-size: 14px; }
+.store-lookup input[type="search"] { width: 100%; min-height: 44px; padding: 8px 10px; margin-bottom: 8px; font: inherit; color: var(--text); background: var(--field); border: 1px solid var(--line); border-radius: 8px; }
+.lookup-message { margin: 0 0 10px; color: var(--text-soft); font-size: 14px; }
+.lookup-matches { display: grid; max-height: 220px; overflow-y: auto; margin-bottom: 10px; }
+.lookup-matches button { min-height: 44px; padding: 8px 10px; color: var(--text); text-align: left; border-bottom: 1px solid var(--line); }
+.lookup-matches button[aria-pressed="true"] { background: var(--primary-soft); font-weight: 700; }
+.lookup-name { display: block; margin-block: 8px; }
 .store-lookup select { width: 100%; min-height: 44px; margin-bottom: 12px; padding: 0 32px 0 10px; font: inherit; color: var(--text); background-color: var(--field); border: 1px solid var(--line); border-radius: 8px; }
 .store-lookup :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .lookup-scroll { overflow-x: auto; margin-bottom: 12px; }
