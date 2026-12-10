@@ -51,7 +51,7 @@ test("keeps the iPhone image export within safe limits", async () => {
   assert.match(source, /key === "其它外卖" && store\.storeName === "阳西溪头店"/);
   assert.match(source, /return 5000/);
   assert.match(source, /function extractDateFromCashierFilename/);
-  assert.match(source, /readDingding\(await parseWorkbook\(file\)\)\.find/);
+  assert.match(source, /parseWorkbook\(file\)\.then\(readDingding\)/);
   assert.match(source, /统计日期<\/label>/);
   assert.match(source, /dateStr: formatSourceDate\(row\[4\]\)/);
   assert.doesNotMatch(source, /dateStr: formatSourceDate\(row\[19\]\)/);

@@ -1,6 +1,6 @@
 "use client";
 
-import { ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
+import { ChangeEvent, useEffect, useRef, useState } from "react";
 
 const metricKeys = [
   "现金", "微信", "支付宝", "美团外卖", "淘宝闪购", "京东外卖",
@@ -22,6 +22,8 @@ type Store = {
 };
 
 type OutputMode = "excel" | "image" | "both";
+
+type StoreComparison = { daily: Store; cashier: Store[]; result: Store };
 
 const abnormalThresholds = {
   营业额: 100000,
@@ -292,6 +294,7 @@ function mergeStores(dingding: Store[], daily: Store[]) {
   });
 
   const merged = daily.map((store) => ({ ...store, metrics: { ...store.metrics } }));
+  const cashierByResult = new Map<Store, Store[]>();
   const mergedById = new Map<string, Store>();
   const mergedByName = new Map<string, Store>();
   merged.forEach((store) => {
@@ -307,6 +310,9 @@ function mergeStores(dingding: Store[], daily: Store[]) {
       extras.push(store);
       return;
     }
+    const sources = cashierByResult.get(matched) ?? [];
+    sources.push(store);
+    cashierByResult.set(matched, sources);
     metricKeys.forEach((key) => {
       if (key === "抖音外卖") return;
       const before = matched.metrics[key];
@@ -323,7 +329,8 @@ function mergeStores(dingding: Store[], daily: Store[]) {
     });
     matched.total = calcTotal(matched.metrics);
   });
-  return { merged, extras, changes, duplicateGroups: [...groups.values()].filter((items) => items.length > 1).length };
+  const comparisons = merged.map((result, index) => ({ result, daily: daily[index], cashier: cashierByResult.get(result) ?? [] }));
+  return { merged, comparisons, extras, changes, duplicateGroups: [...groups.values()].filter((items) => items.length > 1).length };
 }
 
 class DataValidationError extends Error {
@@ -397,9 +404,10 @@ function displayDateFrom(rawDate: string) {
   return rawDate;
 }
 
+const amountFormatter = new Intl.NumberFormat("zh-CN", { useGrouping: false, maximumFractionDigits: 2 });
 const formatAmount = (value: number) => value === 0
   ? ""
-  : new Intl.NumberFormat("zh-CN", { useGrouping: false, maximumFractionDigits: 2 }).format(value);
+  : amountFormatter.format(value);
 
 const formatLogAmount = (value: number) => new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 }).format(value);
 
@@ -823,6 +831,34 @@ async function createHighResImage(stores: Store[], displayDate: string) {
   return { blob, width: canvasWidth, height: canvasHeight, dpi };
 }
 
+function StoreLookup({ rows }: { rows: StoreComparison[] }) {
+  const [index, setIndex] = useState("");
+  const entry = index === "" ? undefined : rows[Number(index)];
+  const sources = entry ? [entry.daily, ...(entry.cashier.length ? entry.cashier : [null]), entry.result] : [];
+  const amount = (n: number) => n.toLocaleString("zh-CN", { maximumFractionDigits: 6 });
+  return (
+    <details className="store-lookup">
+      <summary>门店核对</summary>
+      <label htmlFor="lookup-store">选择门店</label>
+      <select id="lookup-store" value={index} onChange={event => setIndex(event.target.value)}>
+        <option value="">请选择门店</option>
+        {rows.map(({ result }, i) => <option key={i} value={i}>{result.region} · {result.storeName}</option>)}
+      </select>
+      {entry && <div className="lookup-scroll">
+        <table aria-label={entry.result.storeName + "金额核对"}>
+          <thead><tr><th scope="col">项目（元）</th><th scope="col">日流水</th>
+            {entry.cashier.length > 1 ? entry.cashier.map((_, i) => <th key={i} scope="col">收银 {i + 1}</th>) : <th scope="col">收银</th>}
+            <th scope="col">统计表</th></tr></thead>
+          <tbody>{metricKeys.map(key => <tr key={key} className={entry.cashier.some(s => s.metrics[key] !== entry.daily.metrics[key]) ? "diff" : undefined}>
+            <th scope="row">{key}</th>{sources.map((s, i) => <td key={i}>{s ? amount(s.metrics[key]) : "—"}</td>)}
+          </tr>)}</tbody>
+          <tfoot><tr><th scope="row">分项合计</th>{sources.map((s, i) => <td key={i}>{s ? amount(s.total) : "—"}</td>)}</tr></tfoot>
+        </table>
+      </div>}
+    </details>
+  );
+}
+
 function FilePicker({ label, file, onChange }: { label: string; file: File | null; onChange: (file: File | null) => void }) {
   const id = `file-${label}`;
   const shortLabel = label === "钉钉记录" ? "钉" : "流";
@@ -834,7 +870,7 @@ function FilePicker({ label, file, onChange }: { label: string; file: File | nul
         <strong>{label}</strong>
         {file && <small>{file.name}</small>}
       </span>
-      <span className="file-action">{file ? "已选择" : "选择"}</span>
+      <span className="file-action">{file ? "更换" : "选择"}</span>
     </label>
   );
 }
@@ -843,12 +879,13 @@ export function RevenueTool() {
   const [dingdingFile, setDingdingFile] = useState<File | null>(null);
   const [dailyFile, setDailyFile] = useState<File | null>(null);
   const [dateText, setDateText] = useState("");
-  const [logs, setLogs] = useState<string[]>(["请选择两个 Excel 文件开始处理"]);
+  const [logs, setLogs] = useState<string[]>([]);
   const [outputMode, setOutputMode] = useState<OutputMode>("excel");
   const [working, setWorking] = useState(false);
-  const [completed, setCompleted] = useState<{ stores: number; regions: number } | null>(null);
+  const [completed, setCompleted] = useState<{ rows: StoreComparison[]; regions: number } | null>(null);
   const [imageResult, setImageResult] = useState<ImageResult | null>(null);
   const cashierDateRequest = useRef(0);
+  const cashierRecords = useRef<Promise<Store[]> | null>(null);
   const manualDateEdits = useRef(0);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const reviewResolver = useRef<((confirmed: boolean) => void) | null>(null);
@@ -867,11 +904,21 @@ export function RevenueTool() {
     reviewResolver.current = resolve;
     setReview({ title, lines, error });
   });
-  const ready = useMemo(() => Boolean(dingdingFile && dailyFile && !working), [dingdingFile, dailyFile, working]);
+  const ready = Boolean(dingdingFile && dailyFile && !working);
+  useEffect(() => () => {
+    if (imageResult) URL.revokeObjectURL(imageResult.url);
+  }, [imageResult]);
+  const clearResults = () => {
+    setImageResult(null);
+    setCompleted(null);
+    setLogs([]);
+  };
 
   const handleDingdingFileChange = (file: File | null) => {
+    clearResults();
     const requestId = ++cashierDateRequest.current;
     setDingdingFile(file);
+    cashierRecords.current = file ? parseWorkbook(file).then(readDingding) : null;
     if (!file) {
       setDateText("");
       return;
@@ -881,7 +928,7 @@ export function RevenueTool() {
     const editVersion = manualDateEdits.current;
     void (async () => {
       try {
-        const cashierDate = readDingding(await parseWorkbook(file)).find((store) => store.dateStr)?.dateStr;
+        const cashierDate = (await cashierRecords.current)?.find((store) => store.dateStr)?.dateStr;
         if (cashierDate && requestId === cashierDateRequest.current && editVersion === manualDateEdits.current) {
           setDateText(cashierDate);
         }
@@ -892,6 +939,7 @@ export function RevenueTool() {
   };
 
   const handleDateTextChange = (event: ChangeEvent<HTMLInputElement>) => {
+    clearResults();
     manualDateEdits.current += 1;
     setDateText(event.target.value);
   };
@@ -901,7 +949,6 @@ export function RevenueTool() {
     running.current = true;
     setWorking(true);
     setCompleted(null);
-    if (imageResult) URL.revokeObjectURL(imageResult.url);
     setImageResult(null);
     const nextLogs: string[] = [];
     const addLog = (message: string) => {
@@ -910,7 +957,7 @@ export function RevenueTool() {
     };
     try {
       addLog("[1/4] 正在读取钉钉记录…");
-      const dingding = readDingding(await parseWorkbook(dingdingFile));
+      const dingding = await (cashierRecords.current ?? parseWorkbook(dingdingFile).then(readDingding));
       addLog(`      已识别 ${dingding.length} 家门店`);
       addLog("[2/4] 正在读取日流水…");
       const dailyRows = await parseWorkbook(dailyFile);
@@ -919,7 +966,7 @@ export function RevenueTool() {
       addLog(`      已识别 ${daily.length} 家门店`);
       validateSourceData(dingding, daily);
       addLog("[3/4] 正在匹配、去重和补充数据…");
-      const { merged, extras, duplicateGroups } = mergeStores(dingding, daily);
+      const { merged, comparisons, extras, duplicateGroups } = mergeStores(dingding, daily);
       if (duplicateGroups) addLog(`      钉钉发现 ${duplicateGroups} 组重复门店，已自动去重`);
       if (extras.length) addLog(`      ${extras.length} 家门店仅存在于钉钉，未写入统计表`);
       const abnormalStores = merged
@@ -966,7 +1013,7 @@ export function RevenueTool() {
       }
       const regionCount = new Set(merged.map((store) => store.region)).size;
       addLog(`完成！共 ${merged.length} 家门店，${regionCount} 个区域`);
-      setCompleted({ stores: merged.length, regions: regionCount });
+      setCompleted({ rows: comparisons, regions: regionCount });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       addLog(`处理失败：${message}`);
@@ -1030,14 +1077,13 @@ export function RevenueTool() {
       <section className="tool-panel">
         <div className="panel-shine" aria-hidden="true" />
         <div className="step-heading">
-          <span>01</span>
           <div><h2>选择数据文件</h2></div>
-          <div className={`panel-status ${ready ? "ready" : ""}`}><i aria-hidden="true" />{ready ? "可以生成" : "等待文件"}</div>
+          <div className={`panel-status ${ready ? "ready" : ""}`} role="status"><i aria-hidden="true" />{working ? "处理中" : ready ? "可以生成" : `已选 ${Number(!!dingdingFile) + Number(!!dailyFile)}/2`}</div>
         </div>
         <fieldset disabled={working} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
         <div className="file-grid">
           <FilePicker label="钉钉记录" file={dingdingFile} onChange={handleDingdingFileChange} />
-          <FilePicker label="日流水表" file={dailyFile} onChange={setDailyFile} />
+          <FilePicker label="日流水表" file={dailyFile} onChange={file => { clearResults(); setDailyFile(file); }} />
         </div>
 
         <div className="date-field">
@@ -1054,7 +1100,7 @@ export function RevenueTool() {
               ["both", "两者都要"],
             ] as const).map(([value, title]) => (
               <label key={value} className={outputMode === value ? "selected" : ""}>
-                <input type="radio" name="output-mode" value={value} checked={outputMode === value} onChange={() => setOutputMode(value)} />
+                <input type="radio" name="output-mode" value={value} checked={outputMode === value} onChange={() => { clearResults(); setOutputMode(value); }} />
                 <span><strong>{title}</strong></span>
                 <i aria-hidden="true" />
               </label>
@@ -1070,7 +1116,7 @@ export function RevenueTool() {
             : outputMode === "excel" ? "生成并下载 Excel" : outputMode === "image" ? "生成高清图片" : "生成 Excel 和高清图片"}
         </button>
 
-        {completed && <div className="success-banner" role="status"><span aria-hidden="true" /><div><strong>统计表已生成</strong><small>{completed.stores} 家门店 · {completed.regions} 个区域</small></div></div>}
+        {completed && <div className="success-banner" role="status"><span aria-hidden="true" /><div><strong>统计结果已生成</strong><small>{completed.rows.length} 家门店 · {completed.regions} 个区域</small></div></div>}
 
         {imageResult && (
           <div className="image-result">
@@ -1080,10 +1126,11 @@ export function RevenueTool() {
           </div>
         )}
 
-        <div className="log-box" aria-live="polite">
+        {completed && <StoreLookup rows={completed.rows} />}
+        {logs.length > 0 && <div className="log-box" aria-live="polite">
           <div className="log-title"><span aria-hidden="true" />运行日志<small>实时处理状态</small></div>
           <pre>{logs.map((line, index) => <span className={`log-line ${line.startsWith("[异常提醒]") ? "alert" : ""}`} key={`${index}-${line}`}>{line}{index < logs.length - 1 ? "\n" : ""}</span>)}</pre>
-        </div>
+        </div>}
       </section>
 
     </main>
