@@ -670,6 +670,7 @@ footer > span {
 .store-lookup select { width: 100%; min-height: 44px; margin-bottom: 12px; padding: 0 32px 0 10px; font: inherit; color: var(--text); background-color: var(--field); border: 1px solid var(--line); border-radius: 8px; }
 .store-lookup :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .lookup-scroll { overflow-x: auto; margin-bottom: 12px; }
+.lookup-note:not(:empty) { padding: 0 2px 12px; color: var(--text-soft); font-size: 14px; overflow-wrap: anywhere; }
 .store-lookup table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
 .store-lookup th, .store-lookup td { padding: 7px 5px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--line); }
 .store-lookup tr > :first-child { text-align: left; }

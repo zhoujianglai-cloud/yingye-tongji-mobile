@@ -17,6 +17,8 @@ type Store = {
   source: "钉钉" | "日流水";
   dateStr: string;
   wechatValid?: boolean;
+  reportedTotal?: string;
+  invalidAmounts?: string[];
   metrics: Metrics;
   total: number;
 };
@@ -165,6 +167,17 @@ function readDingding(rows: unknown[][]): Store[] {
     metrics.快手团购 = toNum(row[shiftedColumn(29)]);
     metrics.其它外卖 = toNum(row[shiftedColumn(32)]) + toNum(row[shiftedColumn(35)]) + toNum(row[shiftedColumn(38)]);
     metrics.其他收入 = toNum(row[shiftedColumn(41)]) + toNum(row[shiftedColumn(44)]) + toNum(row[shiftedColumn(47)]) + toNum(row[shiftedColumn(50)]);
+    const amountColumns = [
+      ...Array.from({ length: shiftedColumn(29) - 20 }, (_, i) => i + 21),
+      ...[32, 35, 38, 41, 44, 47, 50].map(shiftedColumn),
+    ];
+    const invalidAmounts: string[] = [];
+    for (const column of amountColumns) {
+      const raw = String(row[column] ?? "").trim();
+      if (!raw || ["-", "nan", "None"].includes(raw) || Number.isFinite(Number(raw.replace(/,/g, "")))) continue;
+      const label = rows[0]?.[column] || rows[1]?.[column] || `第 ${column + 1} 列`;
+      invalidAmounts.push(`${label}填入“${raw}”，读取时按 0 元处理。`);
+    }
     stores.push({
       region,
       storeName,
@@ -172,6 +185,8 @@ function readDingding(rows: unknown[][]): Store[] {
       source: "钉钉",
       dateStr: formatSourceDate(row[4]),
       wechatValid: validWechatAmount(row[22]),
+      reportedTotal: String(row[20] ?? "").trim(),
+      invalidAmounts,
       metrics,
       total: calcTotal(metrics),
     });
@@ -844,6 +859,10 @@ function StoreLookup({ rows }: { rows: StoreComparison[] }) {
         <option value="">请选择门店</option>
         {rows.map(({ result }, i) => <option key={i} value={i}>{result.region} · {result.storeName}</option>)}
       </select>
+      {entry?.cashier.map((s, i) => <div className="lookup-note" key={i}>
+        {s.reportedTotal && <p>收银填报总额{entry.cashier.length > 1 ? `（记录 ${i + 1}）` : ""}　{s.reportedTotal} 元</p>}
+        {s.invalidAmounts?.map((line, j) => <p key={j}>{line}</p>)}
+      </div>)}
       {entry && <div className="lookup-scroll">
         <table aria-label={entry.result.storeName + "金额核对"}>
           <thead><tr><th scope="col">项目（元）</th><th scope="col">日流水</th>
