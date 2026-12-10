@@ -74,11 +74,12 @@ const emptyMetrics = (): Metrics => ({
   抖音外卖: 0, 美团团购: 0, 抖音团购: 0, 快手团购: 0, 其它外卖: 0, 其他收入: 0,
 });
 
+function amountText(value: unknown) {
+  return String(value ?? "").trim().replace(/(\d)[\s\p{P}\p{S}]+$/u, "$1");
+}
+
 const toNum = (value: unknown) => {
-  if (value === null || value === undefined) return 0;
-  const text = String(value).trim();
-  if (!text || text === "-" || text === "nan" || text === "None") return 0;
-  const number = Number(text.replace(/,/g, ""));
+  const number = Number(amountText(value).replace(/,/g, ""));
   return Number.isFinite(number) ? number : 0;
 };
 
@@ -174,7 +175,7 @@ function readDingding(rows: unknown[][]): Store[] {
     const invalidAmounts: string[] = [];
     for (const column of amountColumns) {
       const raw = String(row[column] ?? "").trim();
-      if (!raw || ["-", "nan", "None"].includes(raw) || Number.isFinite(Number(raw.replace(/,/g, "")))) continue;
+      if (!raw || ["-", "nan", "None"].includes(raw) || Number.isFinite(Number(amountText(raw).replace(/,/g, "")))) continue;
       const label = rows[0]?.[column] || rows[1]?.[column] || `第 ${column + 1} 列`;
       invalidAmounts.push(`${label}填入“${raw}”，读取时按 0 元处理。`);
     }
@@ -185,7 +186,7 @@ function readDingding(rows: unknown[][]): Store[] {
       source: "钉钉",
       dateStr: formatSourceDate(row[4]),
       wechatValid: validWechatAmount(row[22]),
-      reportedTotal: String(row[20] ?? "").trim(),
+      reportedTotal: amountText(row[20]),
       invalidAmounts,
       metrics,
       total: calcTotal(metrics),
@@ -354,7 +355,7 @@ class DataValidationError extends Error {
 }
 
 function validWechatAmount(value: unknown) {
-  const text = String(value ?? "").trim().replace(/,/g, "");
+  const text = amountText(value).replace(/,/g, "");
   return text !== "" && /^-?\d+(\.\d+)?$/.test(text) && Number.isFinite(Number(text));
 }
 

@@ -50,3 +50,25 @@ test('parsers preserve raw precision, date metadata and invalid amount flags',()
  const c=readDingding([h,[],r]);assert.equal(check(c,d).consistent,1);
  r[22]='-';rejected(()=>check(readDingding([h,[],r]),d),/微信金额为空/);
 });
+
+test('both inputs clean trailing symbols while retaining signed amounts and precision', () => {
+  const cashier = [];
+  cashier[0] = "提交";
+  cashier[9] = "MM001 测试";
+  cashier[20] = "2,000.166-";
+  cashier[21] = "-25.55－";
+  cashier[22] = "1,000.125 —！";
+  cashier[32] = "1927.166-";
+  const stores = readDingding([[], [], cashier]);
+  const daily = readDaily([["门店", "应收金额", "微信", "现金"], ["测试-MM001", "2000～", "1000.125-", "-25.55"]]);
+  assert.equal(check(stores, daily).consistent, 1);
+  assert.equal(stores[0].metrics.其它外卖, 1927.166);
+  assert.equal(stores[0].metrics.现金, -25.55);
+  assert.equal(stores[0].metrics.微信, 1000.125);
+  assert.equal(stores[0].reportedTotal, "2,000.166");
+  assert.equal(stores[0].invalidAmounts.length, 0);
+  for (const invalid of ["-", "12-34", "12元-", "约12!"]) {
+    cashier[22] = invalid;
+    assert.equal(readDingding([[], [], cashier])[0].wechatValid, false);
+  }
+});
