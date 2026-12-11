@@ -87,7 +87,6 @@ button, .file-card, .output-options label, .save-image-button { cursor: pointer;
   filter: blur(12px);
   opacity: 0.5;
   pointer-events: none;
-  animation: float 12s var(--ease) infinite alternate;
 }
 
 .ambient-one {
@@ -568,20 +567,21 @@ footer > span {
 @media (max-width: 600px) {
   .app-shell { padding-inline: 12px; }
   .hero { padding-bottom: 20px; }
-  .hero-bar { min-height: 60px; border-radius: 18px; }
+  .hero-bar { min-height: 32px; border: 0; background: transparent; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
   .brand-lockup small { display: none; }
   .privacy-pill { padding-inline: 9px; font-size: 10px; }
   .hero-signature { font-size: 13px; letter-spacing: 0.04em; }
   .hero-signature span { margin-inline: 2px; }
-  .hero-copy { padding: 32px 6px 4px; }
-  .hero h1 { font-size: clamp(35px, 11vw, 46px); }
+  .hero-copy { padding: 12px 0 4px; }
+  .hero h1 { font-size: clamp(27px, 8vw, 40px); }
   .tool-panel { padding: 19px 14px; border-radius: 24px; }
-  .panel-status { display: none; }
+  .panel-status { font-size: 12px; }
   .file-grid { grid-template-columns: 1fr; }
   .file-card { min-height: 72px; }
   .output-options { gap: 6px; }
-  .output-options label { min-height: 60px; padding: 9px 8px; }
-  .output-options strong { font-size: 11px; }
+  .output-options label { min-height: 48px; justify-content: center; padding: 8px 4px; }
+  .output-options strong { font-size: 14px; }
+  .file-copy small { white-space: normal; overflow-wrap: anywhere; font-size: 12px; }
   .output-options i { width: 15px; height: 15px; }
   .output-options .selected i { border-width: 4px; }
   .flow { gap: 7px; }
@@ -663,3 +663,33 @@ footer > span {
     transition-duration: 0.01ms !important;
   }
 }
+/* Review is modal so no output can be generated before an explicit decision. */
+.store-lookup { margin-top: 16px; border: 1px solid var(--line); background: var(--field); border-radius: 16px; padding: 0 12px; }
+.store-lookup summary { padding: 12px 0; font-weight: 700; cursor: pointer; }
+.store-lookup label { display: block; margin: 4px 0; font-size: 14px; }
+.store-lookup input[type="search"] { width: 100%; min-height: 44px; padding: 8px 10px; margin-bottom: 8px; font: inherit; color: var(--text); background: var(--field); border: 1px solid var(--line); border-radius: 8px; }
+.lookup-message { margin: 0 0 10px; color: var(--text-soft); font-size: 14px; }
+.lookup-matches { display: grid; max-height: 220px; overflow-y: auto; margin-bottom: 10px; }
+.lookup-matches button { min-height: 44px; padding: 8px 10px; color: var(--text); text-align: left; border-bottom: 1px solid var(--line); }
+.lookup-matches button[aria-pressed="true"] { background: var(--primary-soft); font-weight: 700; }
+.lookup-name { display: block; margin-block: 8px; }
+.store-lookup select { width: 100%; min-height: 44px; margin-bottom: 12px; padding: 0 32px 0 10px; font: inherit; color: var(--text); background-color: var(--field); border: 1px solid var(--line); border-radius: 8px; }
+.store-lookup :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.lookup-scroll { overflow-x: auto; margin-bottom: 12px; }
+.lookup-note:not(:empty) { padding: 0 2px 12px; color: var(--text-soft); font-size: 14px; overflow-wrap: anywhere; }
+.store-lookup table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.store-lookup th, .store-lookup td { padding: 7px 5px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--line); }
+.store-lookup tr > :first-child { text-align: left; }
+.store-lookup .diff { background: var(--primary-soft); }
+.store-lookup tfoot { font-weight: 700; }
+.review-dialog { border: 1px solid #b9d4cf; border-radius: 20px; padding: 24px; width: min(720px, calc(100vw - 32px)); max-height: 85dvh; color: #173c38; background: #fff; box-shadow: 0 24px 90px #163c3855; }
+.review-dialog::backdrop { background: #102e3866; }
+.review-dialog h2 { font-size: 22px; margin: 0 0 12px; }
+.review-dialog p { font-size: 16px; line-height: 1.6; }
+.review-details { max-height: 48dvh; overflow: auto; overflow-wrap: anywhere; margin: 16px 0; background: #f3f8f7; border-radius: 12px; padding: 8px 16px; }
+.review-details ol { padding-left: 24px; }
+.review-details li { font-size: 16px; line-height: 1.7; padding: 8px 0; border-bottom: 1px solid #dce9e6; }
+.review-actions { display: flex; gap: 12px; flex-wrap: wrap; justify-content: flex-end; }
+.review-actions button { padding: 12px 18px; border: 1px solid #c2d8d3; border-radius: 10px; font-size: 16px; background: #fff; color: #17483f; cursor: pointer; }
+.review-actions button + button { background: #0f766e; color: white; }
+.review-actions button:focus-visible { outline: 3px solid #18a795; outline-offset: 3px; }

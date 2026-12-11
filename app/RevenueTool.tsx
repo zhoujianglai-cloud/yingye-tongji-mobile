@@ -1,10 +1,10 @@
 "use client";
 
-import { ChangeEvent, useMemo, useState } from "react";
+import { ChangeEvent, useEffect, useRef, useState } from "react";
 
 const metricKeys = [
-  "现金", "微信", "支付宝", "美团外卖", "饿了么", "京东外卖",
-  "美团团购", "抖音团购", "快手团购", "其它外卖", "其他收入",
+  "现金", "微信", "支付宝", "美团外卖", "淘宝闪购", "京东外卖",
+  "抖音外卖", "美团团购", "抖音团购", "快手团购", "其它外卖", "其他收入",
 ] as const;
 
 type MetricKey = (typeof metricKeys)[number];
@@ -16,17 +16,23 @@ type Store = {
   storeId: string | null;
   source: "钉钉" | "日流水";
   dateStr: string;
+  wechatValid?: boolean;
+  reportedTotal?: string;
+  invalidAmounts?: string[];
   metrics: Metrics;
   total: number;
 };
 
 type OutputMode = "excel" | "image" | "both";
 
+type StoreComparison = { daily: Store; cashier: Store[]; result: Store };
+
 const abnormalThresholds = {
   营业额: 100000,
   美团外卖: 20000,
-  饿了么: 20000,
+  淘宝闪购: 20000,
   京东外卖: 5000,
+  抖音外卖: 2000,
   美团团购: 5000,
   抖音团购: 20000,
   快手团购: 5000,
@@ -48,8 +54,9 @@ type ImageResult = {
 const abnormalMetricLabels: Record<AbnormalMetric, string> = {
   营业额: "营业额",
   美团外卖: "美团外卖",
-  饿了么: "饿了么",
-  京东外卖: "京东",
+  淘宝闪购: "淘宝闪购",
+  京东外卖: "京东外卖",
+  抖音外卖: "抖音外卖",
   美团团购: "美团团购",
   抖音团购: "抖音团购",
   快手团购: "快手",
@@ -63,15 +70,16 @@ const regionOrder = [
 ];
 
 const emptyMetrics = (): Metrics => ({
-  现金: 0, 微信: 0, 支付宝: 0, 美团外卖: 0, 饿了么: 0, 京东外卖: 0,
-  美团团购: 0, 抖音团购: 0, 快手团购: 0, 其它外卖: 0, 其他收入: 0,
+  现金: 0, 微信: 0, 支付宝: 0, 美团外卖: 0, 淘宝闪购: 0, 京东外卖: 0,
+  抖音外卖: 0, 美团团购: 0, 抖音团购: 0, 快手团购: 0, 其它外卖: 0, 其他收入: 0,
 });
 
+function amountText(value: unknown) {
+  return String(value ?? "").trim().replace(/(\d)[\s\p{P}\p{S}]+$/u, "$1");
+}
+
 const toNum = (value: unknown) => {
-  if (value === null || value === undefined) return 0;
-  const text = String(value).trim();
-  if (!text || text === "-" || text === "nan" || text === "None") return 0;
-  const number = Number(text.replace(/,/g, ""));
+  const number = Number(amountText(value).replace(/,/g, ""));
   return Number.isFinite(number) ? number : 0;
 };
 
@@ -98,11 +106,40 @@ const formatSourceDate = (value: unknown) => {
     const day = String(value.getDate()).padStart(2, "0");
     return `${value.getFullYear()}-${month}-${day}`;
   }
-  return String(value ?? "").trim();
+  if (typeof value === "number" && value >= 20000 && value <= 80000) {
+    const date = new Date(Date.UTC(1899, 11, 30) + Math.floor(value) * 86400000);
+    if (!Number.isNaN(date.getTime())) {
+      const month = String(date.getUTCMonth() + 1).padStart(2, "0");
+      const day = String(date.getUTCDate()).padStart(2, "0");
+      return `${date.getUTCFullYear()}-${month}-${day}`;
+    }
+  }
+  const text = String(value ?? "").trim();
+  const fullDate = text.match(/(20\d{2})[-/.年](\d{1,2})[-/.月](\d{1,2})/);
+  if (fullDate) {
+    return `${fullDate[1]}-${String(Number(fullDate[2])).padStart(2, "0")}-${String(Number(fullDate[3])).padStart(2, "0")}`;
+  }
+  const monthDay = text.match(/(\d{1,2})月(\d{1,2})日?/);
+  if (monthDay) return `${Number(monthDay[1])}月${Number(monthDay[2])}日`;
+  return text;
 };
+
+function extractDateFromCashierFilename(filename: string) {
+  const separated = filename.match(/(20\d{2})[-_.年](\d{1,2})[-_.月](\d{1,2})/);
+  const compact = filename.match(/(20\d{2})(\d{2})(\d{2})/);
+  const matched = separated ?? compact;
+  if (!matched) return "";
+  const year = Number(matched[1]);
+  const month = Number(matched[2]);
+  const day = Number(matched[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return "";
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
 
 function readDingding(rows: unknown[][]): Store[] {
   const stores: Store[] = [];
+  const hasDouyinDelivery = rows.slice(0, 2).some((row) => row.some((cell) => String(cell ?? "").trim() === "抖音外卖"));
+  const shiftedColumn = (legacyIndex: number) => legacyIndex + (hasDouyinDelivery ? 1 : 0);
   for (let r = 2; r < rows.length; r += 1) {
     const row = rows[r] ?? [];
     if (!String(row[0] ?? "").trim()) continue;
@@ -123,54 +160,116 @@ function readDingding(rows: unknown[][]): Store[] {
     metrics.微信 = toNum(row[22]);
     metrics.支付宝 = toNum(row[23]);
     metrics.美团外卖 = toNum(row[24]);
-    metrics.饿了么 = toNum(row[25]);
+    metrics.淘宝闪购 = toNum(row[25]);
     metrics.京东外卖 = toNum(row[26]);
-    metrics.美团团购 = toNum(row[27]);
-    metrics.抖音团购 = toNum(row[28]);
-    metrics.快手团购 = toNum(row[29]);
-    metrics.其它外卖 = toNum(row[32]) + toNum(row[35]) + toNum(row[38]);
-    metrics.其他收入 = toNum(row[41]) + toNum(row[44]) + toNum(row[47]) + toNum(row[50]);
+    metrics.抖音外卖 = hasDouyinDelivery ? toNum(row[27]) : 0;
+    metrics.美团团购 = toNum(row[shiftedColumn(27)]);
+    metrics.抖音团购 = toNum(row[shiftedColumn(28)]);
+    metrics.快手团购 = toNum(row[shiftedColumn(29)]);
+    metrics.其它外卖 = toNum(row[shiftedColumn(32)]) + toNum(row[shiftedColumn(35)]) + toNum(row[shiftedColumn(38)]);
+    metrics.其他收入 = toNum(row[shiftedColumn(41)]) + toNum(row[shiftedColumn(44)]) + toNum(row[shiftedColumn(47)]) + toNum(row[shiftedColumn(50)]);
+    const amountColumns = [
+      ...Array.from({ length: shiftedColumn(29) - 20 }, (_, i) => i + 21),
+      ...[32, 35, 38, 41, 44, 47, 50].map(shiftedColumn),
+    ];
+    const invalidAmounts: string[] = [];
+    for (const column of amountColumns) {
+      const raw = String(row[column] ?? "").trim();
+      if (!raw || ["-", "nan", "None"].includes(raw) || Number.isFinite(Number(amountText(raw).replace(/,/g, "")))) continue;
+      const label = rows[0]?.[column] || rows[1]?.[column] || `第 ${column + 1} 列`;
+      invalidAmounts.push(`${label}填入“${raw}”，读取时按 0 元处理。`);
+    }
     stores.push({
       region,
       storeName,
       storeId: extractStoreId(storeField),
       source: "钉钉",
-      dateStr: formatSourceDate(row[19]),
+      dateStr: formatSourceDate(row[4]),
+      wechatValid: validWechatAmount(row[22]),
+      reportedTotal: amountText(row[20]),
+      invalidAmounts,
       metrics,
       total: calcTotal(metrics),
     });
   }
+  if (!stores.length) throw new Error("收银记录表内容为空，或没有可识别的门店记录。请重新选择有数据的收银记录表；未生成任何结果。");
   return stores;
 }
 
+const dailyHeaderBaseline = ["序号", "区域", "门店ID", "门店", "应收金额", "实收金额", "手机实收", "收银实收", "交易单数", "均单消费", "桌台数", "桌单价", "人数", "客单价", "优惠金额", "储值金额", "退单数", "退单金额", "现金", "现金充值", "储值卡", "微信", "微信充值", "支付宝", "支付宝充值", "实体卡", "抖音团购", "抖音代金券", "快手团购", "快手代金券", "微信补", "支付宝补", "商家联盟(闽北)", "味觉平台(闽北)", "好口福(闽北)", "本地外卖", "美团团购r", "文轩餐饮(周宁)", "本地团购", "抖音团购r", "现金劵(佳惠)", "宁德膳圆(屏南)", "美团外卖r", "饿了么r", "快手团购r", "紫金外卖", "美团代金券r", "水益方餐卡(屏南店)", "淘宝闪购", "淘宝闪购收入", "美团外卖", "美团外卖收入", "抖音外卖", "抖音外卖收入", "京东外卖", "京东外卖收入", "免单单数", "免单金额", "自外卖营业额", "自外卖订单数"];
+
+function inspectDailyHeaders(rows: unknown[][]): string[] {
+  const actual = (rows[0] ?? []).map((value) => String(value ?? "").trim());
+  const missing = dailyHeaderBaseline.filter((name) => !actual.includes(name));
+  if (!missing.length) return [];
+  const added = actual.filter((name) => name && !dailyHeaderBaseline.includes(name));
+  return [
+    ...missing.map((name) => `第一行表头“${name}”已删除或改名，请核对。`),
+    ...(added.length ? [`同时发现新的名称：${added.join("、")}。不会自动猜测它们对应的金额列。`] : []),
+    "请确认表头变化不影响本次统计；未识别的金额列按 0 读取，并按既定规则匹配收银记录。若金额列改名，请取消并修正表头后再生成。",
+  ];
+}
+
 function readDaily(rows: unknown[][]): Store[] {
+  // Export columns can move when a payment channel is added or removed.
+  // Exact names keep e.g. 美团 and 美团收入 from being confused.
+  const normalizeHeader = (value: unknown) => String(value ?? "").trim();
+  const headerRow = rows.findIndex((row) => row.some((cell) => normalizeHeader(cell) === "门店")
+    && row.some((cell) => normalizeHeader(cell) === "应收金额"));
+  if (headerRow < 0) throw new Error("日流水表缺少“门店”或“应收金额”表头，请选择原始日流水导出文件");
+  const columns = new Map<string, number>();
+  (rows[headerRow] ?? []).forEach((cell, index) => {
+    const name = normalizeHeader(cell);
+    if (!name) return;
+    if (columns.has(name)) throw new Error(`日流水表存在重复表头“${name}”，请检查文件`);
+    columns.set(name, index);
+  });
+  const cell = (row: unknown[], name: string) => {
+    const index = columns.get(name);
+    return index === undefined ? undefined : row[index];
+  };
+  const channel = (label: string, names: string[]) => {
+    const found = names.filter((name) => columns.has(name));
+    if (found.length > 1) {
+      throw new Error(`日流水“${label}”同时存在多个表头：${found.join("、")}。请保留一个正确的金额列后重试，避免错取或重复统计。`);
+    }
+    return found[0] ?? names[0];
+  };
+  const meituanColumn = channel("美团外卖", ["美团", "美团外卖"]);
+  const elemeColumn = channel("淘宝闪购", ["饿了么", "淘宝闪购"]);
+  const jdColumn = channel("京东外卖", ["京东", "京东外卖"]);
   const stores: Store[] = [];
-  for (let r = 1; r < rows.length; r += 1) {
+  for (let r = headerRow + 1; r < rows.length; r += 1) {
     const row = rows[r] ?? [];
-    if (row.length < 5 || !String(row[3] ?? "").trim()) continue;
-    const region = String(row[1] ?? "").trim();
-    if (region === "停业门店" || region === "Test" || toNum(row[4]) === 0) continue;
+    const storeCell = cell(row, "门店");
+    if (!String(storeCell ?? "").trim()) continue;
+    const region = String(cell(row, "区域") ?? "").trim();
+    if (region === "停业门店" || region === "Test" || toNum(cell(row, "应收金额")) === 0) continue;
     const metrics = emptyMetrics();
-    metrics.现金 = toNum(row[18]);
-    metrics.微信 = toNum(row[21]);
-    metrics.支付宝 = toNum(row[23]);
-    metrics.美团外卖 = toNum(row[51]);
-    metrics.饿了么 = toNum(row[49]);
-    metrics.京东外卖 = toNum(row[55]);
-    metrics.美团团购 = toNum(row[37]);
-    metrics.抖音团购 = toNum(row[26]);
-    metrics.快手团购 = toNum(row[29]);
-    metrics.其它外卖 = toNum(row[36]);
+    metrics.现金 = toNum(cell(row, "现金"));
+    metrics.微信 = toNum(cell(row, "微信"));
+    metrics.支付宝 = toNum(cell(row, "支付宝"));
+    metrics.美团外卖 = toNum(cell(row, meituanColumn));
+    metrics.淘宝闪购 = toNum(cell(row, elemeColumn));
+    metrics.京东外卖 = toNum(cell(row, jdColumn));
+    // Match exact aliases, never 抖音收入. Prefer the explicit header even at zero.
+    metrics.抖音外卖 = toNum(cell(row, columns.has("抖音外卖") ? "抖音外卖" : "抖音"));
+    metrics.美团团购 = toNum(cell(row, "美团团购r"));
+    metrics.抖音团购 = toNum(cell(row, "抖音团购"));
+    metrics.快手团购 = toNum(cell(row, "快手团购"));
+    metrics.其它外卖 = toNum(cell(row, "本地外卖"));
     stores.push({
       region,
-      storeName: cleanStoreName(row[3]),
-      storeId: extractStoreId(row[3]),
+      storeName: cleanStoreName(storeCell),
+      storeId: extractStoreId(storeCell),
       source: "日流水",
       dateStr: "",
+      wechatValid: validWechatAmount(cell(row, "微信")),
       metrics,
       total: calcTotal(metrics),
     });
   }
+  if (!stores.length) throw new Error("日流水表没有可统计的有效门店记录，请检查文件；未生成任何结果。");
   return stores;
 }
 
@@ -182,6 +281,7 @@ function findMatch(store: Store, byId: Map<string, Store>, byName: Map<string, S
 }
 
 function mergeStores(dingding: Store[], daily: Store[]) {
+  const changes: string[] = [];
   const dailyById = new Map<string, Store>();
   const dailyByName = new Map<string, Store>();
   daily.forEach((store) => {
@@ -210,6 +310,7 @@ function mergeStores(dingding: Store[], daily: Store[]) {
   });
 
   const merged = daily.map((store) => ({ ...store, metrics: { ...store.metrics } }));
+  const cashierByResult = new Map<Store, Store[]>();
   const mergedById = new Map<string, Store>();
   const mergedByName = new Map<string, Store>();
   merged.forEach((store) => {
@@ -225,12 +326,84 @@ function mergeStores(dingding: Store[], daily: Store[]) {
       extras.push(store);
       return;
     }
+    const sources = cashierByResult.get(matched) ?? [];
+    sources.push(store);
+    cashierByResult.set(matched, sources);
     metricKeys.forEach((key) => {
+      if (key === "抖音外卖") return;
+      const before = matched.metrics[key];
+      if (key === "美团团购") {
+        const cashierAmount = store.metrics[key];
+        if (cashierAmount > 0 && matched.metrics[key] <= cashierAmount * 2) {
+          matched.metrics[key] = cashierAmount;
+          if (before !== cashierAmount) changes.push(`${matched.storeName} · ${key}：日流水 ${before} → ${cashierAmount}（采用收银金额，日流水不超过其 2 倍）`);
+        }
+        return;
+      }
       if (matched.metrics[key] === 0 && store.metrics[key] !== 0) matched.metrics[key] = store.metrics[key];
+      if (before !== matched.metrics[key]) changes.push(`${matched.storeName} · ${key}：日流水 ${before} → ${matched.metrics[key]}（收银记录补充）`);
     });
     matched.total = calcTotal(matched.metrics);
   });
-  return { merged, extras, duplicateGroups: [...groups.values()].filter((items) => items.length > 1).length };
+  const comparisons = merged.map((result, index) => ({ result, daily: daily[index], cashier: cashierByResult.get(result) ?? [] }));
+  return { merged, comparisons, extras, changes, duplicateGroups: [...groups.values()].filter((items) => items.length > 1).length };
+}
+
+class DataValidationError extends Error {
+  details: string[];
+  constructor(details: string[]) { super("表格数据有问题 请检查"); this.details = details; }
+}
+
+function validWechatAmount(value: unknown) {
+  const text = amountText(value).replace(/,/g, "");
+  return text !== "" && /^-?\d+(\.\d+)?$/.test(text) && Number.isFinite(Number(text));
+}
+
+function validateSourceData(cashier: Store[], daily: Store[]) {
+  // Validate the original amounts before deduplication, fallback filling or merging.
+  const group = (stores: Store[]) => {
+    const result: Store[] = [];
+    const seen = new Map<string, Store>();
+    stores.forEach((store) => {
+      const key = normalizeId(store.storeId) ?? `name:${normalizeName(store.storeName)}`;
+      const previous = seen.get(key);
+      if (previous) {
+        if (previous.metrics.微信 !== store.metrics.微信 || store.wechatValid === false) previous.wechatValid = false;
+      } else { const copy = { ...store }; seen.set(key, copy); result.push(copy); }
+    });
+    return result;
+  };
+  const cash = group(cashier);
+  const day = group(daily);
+  const used = new Set<Store>();
+  const details: string[] = [];
+  let consistent = 0;
+  const abs = (n: bigint) => n < 0n ? -n : n;
+  const max = (a: bigint, b: bigint) => a > b ? a : b;
+  // Millionths retain sub-cent values such as 3161.529 and make 1% boundaries exact.
+  const units = (amount: number) => BigInt(Math.round(amount * 1000000));
+  day.forEach((store) => {
+    const id = normalizeId(store.storeId);
+    const exact = id ? cash.filter((item) => normalizeId(item.storeId) === id) : [];
+    const matches = exact.length ? exact : cash.filter((item) => (!id || !item.storeId) && normalizeName(item.storeName) === normalizeName(store.storeName));
+    if (matches.length !== 1 || used.has(matches[0])) {
+      details.push(`${store.storeName}：收银记录缺少对应门店或门店匹配不唯一`);
+      return;
+    }
+    const other = matches[0]; used.add(other);
+    const a = store.metrics.微信, b = other.metrics.微信;
+    if (store.wechatValid === false || other.wechatValid === false || !Number.isSafeInteger(Math.round(a * 1000000)) || !Number.isSafeInteger(Math.round(b * 1000000))) {
+      details.push(`${store.storeName}：微信金额为空、无效、重复记录冲突或超出可校验范围`); return;
+    }
+    const x = units(a), y = units(b), difference = abs(x - y), denominator = max(abs(x), abs(y));
+    if (denominator === 0n || difference * 100n < denominator) consistent++;
+    else details.push(`${store.storeName}：日流水微信 ${a}，收银微信 ${b}，差异 ${(Number(difference) / Number(denominator) * 100).toFixed(2)}%`);
+  });
+  if (!day.length || consistent * 100 < day.length * 80) throw new DataValidationError([
+    `微信金额差异小于 1% 的门店 ${consistent}/${day.length}，一致率 ${day.length ? (consistent / day.length * 100).toFixed(2) : "0.00"}%，不足 80%`,
+    ...details,
+  ]);
+  return { consistent, total: day.length };
 }
 
 async function parseWorkbook(file: File) {
@@ -247,9 +420,10 @@ function displayDateFrom(rawDate: string) {
   return rawDate;
 }
 
+const amountFormatter = new Intl.NumberFormat("zh-CN", { useGrouping: false, maximumFractionDigits: 2 });
 const formatAmount = (value: number) => value === 0
   ? ""
-  : new Intl.NumberFormat("zh-CN", { useGrouping: false, maximumFractionDigits: 2 }).format(value);
+  : amountFormatter.format(value);
 
 const formatLogAmount = (value: number) => new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 }).format(value);
 
@@ -301,6 +475,7 @@ async function createOutput(stores: Store[], displayDate: string, filename: stri
   workbook.creator = "营业额统计网页版";
   const sheet = workbook.addWorksheet("营业额统计", { views: [{ showGridLines: false }] });
   const headers = ["选择区", "门店", "营业额", ...metricKeys];
+  const outputColumnCount = headers.length;
   const yellow = "FFFFFF00";
   const alertRed = "FFE53935";
   const black = "FF000000";
@@ -312,7 +487,7 @@ async function createOutput(stores: Store[], displayDate: string, filename: stri
     right: { style: "medium" as const, color: { argb: white } },
   };
   const styleRow = (rowNumber: number, fill: string, bold = false) => {
-    for (let column = 1; column <= 14; column += 1) {
+    for (let column = 1; column <= outputColumnCount; column += 1) {
       const cell = sheet.getCell(rowNumber, column);
       cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: fill } };
       cell.font = { name: "微软雅黑", size: 12, bold, color: { argb: black } };
@@ -321,7 +496,7 @@ async function createOutput(stores: Store[], displayDate: string, filename: stri
     }
   };
 
-  sheet.mergeCells("A1:N1");
+  sheet.mergeCells(1, 1, 1, outputColumnCount);
   sheet.getCell("A1").value = `${displayDate}营业额统计`;
   styleRow(1, yellow, true);
   sheet.getCell("A1").font = { name: "微软雅黑", size: 16, bold: true, color: { argb: black } };
@@ -341,7 +516,7 @@ async function createOutput(stores: Store[], displayDate: string, filename: stri
     items.forEach((store) => {
       sheet.addRow([store.region, store.storeName, store.total, ...metricKeys.map((key) => store.metrics[key] || null)]);
       const baseFill = regionIndex % 2 === 0 ? "FFFCE4D6" : "FFE2F0D9";
-      for (let column = 1; column <= 14; column += 1) {
+      for (let column = 1; column <= outputColumnCount; column += 1) {
         const cell = sheet.getCell(currentRow, column);
         const abnormal = isAbnormalCell(store, column);
         const fill = abnormal ? alertRed : store.total < 2000 && column >= 2 ? yellow : baseFill;
@@ -359,7 +534,7 @@ async function createOutput(stores: Store[], displayDate: string, filename: stri
 
   const dataEnd = currentRow - 1;
   const totalRow = sheet.addRow([null, "合计"]);
-  for (let column = 3; column <= 14; column += 1) {
+  for (let column = 3; column <= outputColumnCount; column += 1) {
     const letter = sheet.getColumn(column).letter;
     totalRow.getCell(column).value = { formula: `SUM(${letter}3:${letter}${dataEnd})` };
     totalRow.getCell(column).numFmt = "0.00";
@@ -374,7 +549,7 @@ async function createOutput(stores: Store[], displayDate: string, filename: stri
     "制表数据来自收银记录与店长钉钉上报,仅供参考,实收数据请以财务报表为准！",
   ].forEach((note) => {
     sheet.addRow([note]);
-    sheet.mergeCells(currentRow, 1, currentRow, 14);
+    sheet.mergeCells(currentRow, 1, currentRow, outputColumnCount);
     styleRow(currentRow, yellow, true);
     sheet.getRow(currentRow).height = 25;
     currentRow += 1;
@@ -382,7 +557,7 @@ async function createOutput(stores: Store[], displayDate: string, filename: stri
 
   const totals = calculateTotals(stores);
   const columnTexts = getColumnTexts(stores, totals);
-  const minimumWidths = [8, 12, 12, 10, 12, 10, 12, 12, 12, 12, 12, 10, 12, 10];
+  const minimumWidths = [8, 12, 12, 10, 12, 10, 12, 12, 12, 12, 12, 12, 10, 12, 10];
   columnTexts.forEach((texts, index) => {
     const contentWidth = Math.max(...texts.map(excelTextUnits)) + 2;
     sheet.getColumn(index + 1).width = Math.max(minimumWidths[index], contentWidth);
@@ -515,7 +690,7 @@ async function createHighResImage(stores: Store[], displayDate: string) {
 
   // 先按最长内容测量列宽，再等比铺满固定宽度，所有列线都落在整数像素上。
   context.font = `700 ${bodyFontPx}px ${fontFamily}`;
-  const minimumWidths = [88, 282, 146, 130, 146, 114, 130, 130, 130, 130, 130, 112, 130, 112];
+  const minimumWidths = [88, 282, 146, 130, 146, 114, 130, 130, 130, 130, 130, 130, 112, 130, 112];
   const desiredWidths = columnTexts.map((texts, index) => {
     const measured = Math.max(...texts.map((text) => context.measureText(text).width));
     return Math.max(minimumWidths[index], Math.ceil(measured + 28));
@@ -672,6 +847,59 @@ async function createHighResImage(stores: Store[], displayDate: string) {
   return { blob, width: canvasWidth, height: canvasHeight, dpi };
 }
 
+function StoreLookup({ rows }: { rows: StoreComparison[] }) {
+  const [index, setIndex] = useState("");
+  const [query, setQuery] = useState("");
+  const normalize = (name: string) => name.normalize("NFKC").replace(/\s+/g, "").toLowerCase();
+  const keyword = normalize(query);
+  const matches = keyword ? rows.map(({ result }, i) => ({ result, i })).filter(({ result }) => {
+    const name = normalize(result.storeName);
+    const shortName = name.replace(/\([^()]*\)/g, "").replace(/店$/, "") + "店";
+    return name.includes(keyword) || shortName.includes(keyword);
+  }) : [];
+  const selected = keyword && matches.length === 1 ? String(matches[0].i) : index;
+  const entry = selected === "" ? undefined : rows[Number(selected)];
+  const sources = entry ? [entry.daily, ...(entry.cashier.length ? entry.cashier : [null]), entry.result] : [];
+  const amount = (n: number) => n.toLocaleString("zh-CN", { maximumFractionDigits: 6 });
+  return (
+    <details className="store-lookup">
+      <summary>门店核对</summary>
+      <label htmlFor="lookup-search">搜索门店</label>
+      <input id="lookup-search" type="search" placeholder="输入门店名称" autoComplete="off" value={query}
+        onChange={event => { setQuery(event.target.value); setIndex(""); }} />
+      {keyword ? <>
+        <p role="status" className="lookup-message">{matches.length ? `找到 ${matches.length} 家门店` : "没有找到门店，试试更短的店名"}</p>
+        {matches.length > 1 && <div className="lookup-matches">
+          {matches.map(({ result, i }) => <button type="button" key={i} aria-pressed={String(i) === selected}
+            onClick={() => setIndex(String(i))}>{result.region} · {result.storeName}</button>)}
+        </div>}
+        {entry && <strong className="lookup-name">{entry.result.region} · {entry.result.storeName}</strong>}
+      </> : <>
+      <label htmlFor="lookup-store">选择门店</label>
+      <select id="lookup-store" value={index} onChange={event => setIndex(event.target.value)}>
+        <option value="">请选择门店</option>
+        {rows.map(({ result }, i) => <option key={i} value={i}>{result.region} · {result.storeName}</option>)}
+      </select>
+      </>}
+      {entry?.cashier.map((s, i) => <div className="lookup-note" key={i}>
+        {s.reportedTotal && <p>收银填报总额{entry.cashier.length > 1 ? `（记录 ${i + 1}）` : ""}　{s.reportedTotal} 元</p>}
+        {s.invalidAmounts?.map((line, j) => <p key={j}>{line}</p>)}
+      </div>)}
+      {entry && <div className="lookup-scroll">
+        <table aria-label={entry.result.storeName + "金额核对"}>
+          <thead><tr><th scope="col">项目（元）</th><th scope="col">日流水</th>
+            {entry.cashier.length > 1 ? entry.cashier.map((_, i) => <th key={i} scope="col">收银 {i + 1}</th>) : <th scope="col">收银</th>}
+            <th scope="col">统计表</th></tr></thead>
+          <tbody>{metricKeys.map(key => <tr key={key} className={entry.cashier.some(s => s.metrics[key] !== entry.daily.metrics[key]) ? "diff" : undefined}>
+            <th scope="row">{key}</th>{sources.map((s, i) => <td key={i}>{s ? amount(s.metrics[key]) : "—"}</td>)}
+          </tr>)}</tbody>
+          <tfoot><tr><th scope="row">分项合计</th>{sources.map((s, i) => <td key={i}>{s ? amount(s.total) : "—"}</td>)}</tr></tfoot>
+        </table>
+      </div>}
+    </details>
+  );
+}
+
 function FilePicker({ label, file, onChange }: { label: string; file: File | null; onChange: (file: File | null) => void }) {
   const id = `file-${label}`;
   const shortLabel = label === "钉钉记录" ? "钉" : "流";
@@ -683,7 +911,7 @@ function FilePicker({ label, file, onChange }: { label: string; file: File | nul
         <strong>{label}</strong>
         {file && <small>{file.name}</small>}
       </span>
-      <span className="file-action">{file ? "已选择" : "选择"}</span>
+      <span className="file-action">{file ? "更换" : "选择"}</span>
     </label>
   );
 }
@@ -692,18 +920,76 @@ export function RevenueTool() {
   const [dingdingFile, setDingdingFile] = useState<File | null>(null);
   const [dailyFile, setDailyFile] = useState<File | null>(null);
   const [dateText, setDateText] = useState("");
-  const [logs, setLogs] = useState<string[]>(["请选择两个 Excel 文件开始处理"]);
+  const [logs, setLogs] = useState<string[]>([]);
   const [outputMode, setOutputMode] = useState<OutputMode>("excel");
   const [working, setWorking] = useState(false);
-  const [completed, setCompleted] = useState<{ stores: number; regions: number } | null>(null);
+  const [completed, setCompleted] = useState<{ rows: StoreComparison[]; regions: number } | null>(null);
   const [imageResult, setImageResult] = useState<ImageResult | null>(null);
-  const ready = useMemo(() => Boolean(dingdingFile && dailyFile && !working), [dingdingFile, dailyFile, working]);
+  const cashierDateRequest = useRef(0);
+  const cashierRecords = useRef<Promise<Store[]> | null>(null);
+  const manualDateEdits = useRef(0);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const reviewResolver = useRef<((confirmed: boolean) => void) | null>(null);
+  const running = useRef(false);
+  const [review, setReview] = useState<{ title: string; lines: string[]; error: boolean } | null>(null);
+  useEffect(() => {
+    if (review) dialogRef.current?.showModal();
+  }, [review]);
+  const finishReview = (confirmed: boolean) => {
+    dialogRef.current?.close();
+    setReview(null);
+    reviewResolver.current?.(confirmed);
+    reviewResolver.current = null;
+  };
+  const requestReview = (title: string, lines: string[], error = false) => new Promise<boolean>((resolve) => {
+    reviewResolver.current = resolve;
+    setReview({ title, lines, error });
+  });
+  const ready = Boolean(dingdingFile && dailyFile && !working);
+  useEffect(() => () => {
+    if (imageResult) URL.revokeObjectURL(imageResult.url);
+  }, [imageResult]);
+  const clearResults = () => {
+    setImageResult(null);
+    setCompleted(null);
+    setLogs([]);
+  };
+
+  const handleDingdingFileChange = (file: File | null) => {
+    clearResults();
+    const requestId = ++cashierDateRequest.current;
+    setDingdingFile(file);
+    cashierRecords.current = file ? parseWorkbook(file).then(readDingding) : null;
+    if (!file) {
+      setDateText("");
+      return;
+    }
+
+    setDateText(extractDateFromCashierFilename(file.name));
+    const editVersion = manualDateEdits.current;
+    void (async () => {
+      try {
+        const cashierDate = (await cashierRecords.current)?.find((store) => store.dateStr)?.dateStr;
+        if (cashierDate && requestId === cashierDateRequest.current && editVersion === manualDateEdits.current) {
+          setDateText(cashierDate);
+        }
+      } catch {
+        // 文件名日期仍可作为默认值；正式生成时会显示完整的读取错误。
+      }
+    })();
+  };
+
+  const handleDateTextChange = (event: ChangeEvent<HTMLInputElement>) => {
+    clearResults();
+    manualDateEdits.current += 1;
+    setDateText(event.target.value);
+  };
 
   const run = async () => {
-    if (!dingdingFile || !dailyFile) return;
+    if (!dingdingFile || !dailyFile || running.current) return;
+    running.current = true;
     setWorking(true);
     setCompleted(null);
-    if (imageResult) URL.revokeObjectURL(imageResult.url);
     setImageResult(null);
     const nextLogs: string[] = [];
     const addLog = (message: string) => {
@@ -712,13 +998,16 @@ export function RevenueTool() {
     };
     try {
       addLog("[1/4] 正在读取钉钉记录…");
-      const dingding = readDingding(await parseWorkbook(dingdingFile));
+      const dingding = await (cashierRecords.current ?? parseWorkbook(dingdingFile).then(readDingding));
       addLog(`      已识别 ${dingding.length} 家门店`);
       addLog("[2/4] 正在读取日流水…");
-      const daily = readDaily(await parseWorkbook(dailyFile));
+      const dailyRows = await parseWorkbook(dailyFile);
+      const reviewLines = inspectDailyHeaders(dailyRows);
+      const daily = readDaily(dailyRows);
       addLog(`      已识别 ${daily.length} 家门店`);
+      validateSourceData(dingding, daily);
       addLog("[3/4] 正在匹配、去重和补充数据…");
-      const { merged, extras, duplicateGroups } = mergeStores(dingding, daily);
+      const { merged, comparisons, extras, duplicateGroups } = mergeStores(dingding, daily);
       if (duplicateGroups) addLog(`      钉钉发现 ${duplicateGroups} 组重复门店，已自动去重`);
       if (extras.length) addLog(`      ${extras.length} 家门店仅存在于钉钉，未写入统计表`);
       const abnormalStores = merged
@@ -732,6 +1021,15 @@ export function RevenueTool() {
         });
       } else {
         addLog("      异常检查通过，未发现超阈值项目");
+      }
+      if (reviewLines.length) {
+        addLog("[待确认] 日流水第一行表头有名称变化或缺列，确认前不会生成或下载文件");
+        reviewLines.forEach((line) => addLog(line));
+        if (!await requestReview("日流水第一行表头有变化", reviewLines)) {
+          addLog("已取消：未生成图片或 Excel，请核对文件后重新处理。");
+          return;
+        }
+        addLog("已确认本次明细，继续生成；营业额按最终各项金额重算。");
       }
       const firstDate = dateText.trim() || dingding.find((store) => store.dateStr)?.dateStr || `${new Date().getMonth() + 1}月${new Date().getDate()}日`;
       const displayDate = displayDateFrom(firstDate);
@@ -756,10 +1054,18 @@ export function RevenueTool() {
       }
       const regionCount = new Set(merged.map((store) => store.region)).size;
       addLog(`完成！共 ${merged.length} 家门店，${regionCount} 个区域`);
-      setCompleted({ stores: merged.length, regions: regionCount });
+      setCompleted({ rows: comparisons, regions: regionCount });
     } catch (error) {
-      addLog(`处理失败：${error instanceof Error ? error.message : String(error)}`);
+      const message = error instanceof Error ? error.message : String(error);
+      addLog(`处理失败：${message}`);
+      if (error instanceof DataValidationError) {
+        error.details.forEach((detail) => addLog(`[数据问题] ${detail}`));
+        await requestReview("表格数据有问题 请检查", error.details, true);
+      } else {
+        await requestReview("无法生成统计结果", [message], true);
+      }
     } finally {
+      running.current = false;
       setWorking(false);
     }
   };
@@ -784,43 +1090,46 @@ export function RevenueTool() {
 
   return (
     <main className="app-shell">
+      <dialog ref={dialogRef} className="review-dialog" aria-labelledby="review-title" onCancel={(event) => { event.preventDefault(); finishReview(false); }}>
+        {review && <>
+          <h2 id="review-title">{review.title}</h2>
+          <p>{review.error ? "请检查并重新选择文件。" : "与已确认的日流水表头相比，发现以下名称变化或缺列。请核对后决定是否继续生成。"}</p>
+          <div className="review-details"><ol>{review.lines.map((line, index) => <li key={index}>{line}</li>)}</ol></div>
+          <div className="review-actions">
+            <button type="button" autoFocus onClick={() => finishReview(false)}>{review.error ? "知道了" : "取消，返回检查"}</button>
+            {!review.error && <button type="button" onClick={() => finishReview(true)}>确认并生成</button>}
+          </div>
+        </>}
+      </dialog>
       <div className="ambient ambient-one" aria-hidden="true" />
       <div className="ambient ambient-two" aria-hidden="true" />
       <div className="ambient ambient-three" aria-hidden="true" />
 
       <header className="hero">
         <div className="hero-bar">
-          <div className="brand-lockup">
-            <span className="brand-icon" aria-hidden="true">营</span>
-            <span><strong>营业额统计</strong><small>移动端数据工作台</small></span>
-          </div>
           <div className="hero-signature" aria-label="X-ME 晴"><strong>X-ME</strong><span aria-hidden="true">|</span><strong>晴</strong></div>
-          <div className="privacy-pill"><span aria-hidden="true" />仅在当前设备处理</div>
         </div>
 
         <div className="hero-copy">
           <h1>两份流水 <span className="headline-divider" aria-hidden="true">|</span> <span className="headline-accent">一键合并</span></h1>
-          <div className="feature-pills" aria-label="工具特点">
-            <span>自动匹配</span><span>异常标红</span><span>高清导出</span>
-          </div>
         </div>
       </header>
 
       <section className="tool-panel">
         <div className="panel-shine" aria-hidden="true" />
         <div className="step-heading">
-          <span>01</span>
           <div><h2>选择数据文件</h2></div>
-          <div className={`panel-status ${ready ? "ready" : ""}`}><i aria-hidden="true" />{ready ? "可以生成" : "等待文件"}</div>
+          <div className={`panel-status ${ready ? "ready" : ""}`} role="status"><i aria-hidden="true" />{working ? "处理中" : ready ? "可以生成" : `已选 ${Number(!!dingdingFile) + Number(!!dailyFile)}/2`}</div>
         </div>
+        <fieldset disabled={working} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
         <div className="file-grid">
-          <FilePicker label="钉钉记录" file={dingdingFile} onChange={setDingdingFile} />
-          <FilePicker label="日流水表" file={dailyFile} onChange={setDailyFile} />
+          <FilePicker label="钉钉记录" file={dingdingFile} onChange={handleDingdingFileChange} />
+          <FilePicker label="日流水表" file={dailyFile} onChange={file => { clearResults(); setDailyFile(file); }} />
         </div>
 
         <div className="date-field">
-          <label htmlFor="stat-date">统计日期 <small>选填</small></label>
-          <input id="stat-date" value={dateText} onChange={(event) => setDateText(event.target.value)} autoComplete="off" />
+          <label htmlFor="stat-date">统计日期</label>
+          <input id="stat-date" value={dateText} onChange={handleDateTextChange} autoComplete="off" />
         </div>
 
         <fieldset className="output-field">
@@ -832,12 +1141,14 @@ export function RevenueTool() {
               ["both", "两者都要"],
             ] as const).map(([value, title]) => (
               <label key={value} className={outputMode === value ? "selected" : ""}>
-                <input type="radio" name="output-mode" value={value} checked={outputMode === value} onChange={() => setOutputMode(value)} />
+                <input type="radio" name="output-mode" value={value} checked={outputMode === value} onChange={() => { clearResults(); setOutputMode(value); }} />
                 <span><strong>{title}</strong></span>
                 <i aria-hidden="true" />
               </label>
             ))}
           </div>
+        </fieldset>
+
         </fieldset>
 
         <button className="generate-button" disabled={!ready} onClick={run}>
@@ -846,31 +1157,23 @@ export function RevenueTool() {
             : outputMode === "excel" ? "生成并下载 Excel" : outputMode === "image" ? "生成高清图片" : "生成 Excel 和高清图片"}
         </button>
 
-        {completed && <div className="success-banner" role="status"><span aria-hidden="true" /><div><strong>统计表已生成</strong><small>{completed.stores} 家门店 · {completed.regions} 个区域</small></div></div>}
+        {completed && <div className="success-banner" role="status"><span aria-hidden="true" /><div><strong>统计结果已生成</strong><small>{completed.rows.length} 家门店 · {completed.regions} 个区域</small></div></div>}
 
         {imageResult && (
           <div className="image-result">
             <div className="image-result-heading"><div><strong>高清长图预览</strong><small>{imageResult.width} × {imageResult.height}{imageResult.dpi ? ` · ${imageResult.dpi} DPI` : " · iPhone 兼容尺寸"} · PNG</small></div><span>已生成</span></div>
             <div className="image-preview"><img src={imageResult.url} alt={`${dateText || "当日"}营业额统计高清长图`} /></div>
             <button type="button" className="save-image-button" onClick={saveImage}>保存高清图片</button>
-            <p>iPhone 请点击“保存高清图片”，在系统菜单选择“存储图像”，无需长按预览图。</p>
           </div>
         )}
 
-        <div className="log-box" aria-live="polite">
+        {completed && <StoreLookup rows={completed.rows} />}
+        {logs.length > 0 && <div className="log-box" aria-live="polite">
           <div className="log-title"><span aria-hidden="true" />运行日志<small>实时处理状态</small></div>
           <pre>{logs.map((line, index) => <span className={`log-line ${line.startsWith("[异常提醒]") ? "alert" : ""}`} key={`${index}-${line}`}>{line}{index < logs.length - 1 ? "\n" : ""}</span>)}</pre>
-        </div>
+        </div>}
       </section>
 
-      <section className="how-it-works">
-        <div className="section-heading"><p>工作流程</p><h2>简单三步，完成统计</h2></div>
-        <div className="flow">
-          <div><b>01</b><strong>选择文件</strong></div>
-          <div><b>02</b><strong>自动合并</strong></div>
-          <div><b>03</b><strong>下载结果</strong></div>
-        </div>
-      </section>
     </main>
   );
 }
