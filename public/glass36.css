@@ -1,0 +1,85 @@
+:root{--text:#112850;--text-soft:#294365;--text-faint:#375270;--primary:#0662cf;--primary-strong:#004ca6;--primary-soft:#287eef1c;--line:#234a842e;--accent:#6043df;--glint:#ffffff9e;--pane:#ffffff52;--field:#ffffff63;--active:#ffffffcb;--depth:#1c39722b;--rim:#ffffffda;--spring:cubic-bezier(.22,1.5,.38,1)}
+@media(prefers-color-scheme:dark){:root{--text:#fafbff;--text-soft:#e3efff;--text-faint:#c4dbff;--primary:#8ed7ff;--primary-strong:#bdeaff;--accent:#edbdff;--primary-soft:#83dfff32;--line:#ffffff30;--glint:#c7eaff33;--pane:#07142c75;--field:#16274c70;--active:#224d87ce;--depth:#02092255;--rim:#ffffff65}}
+#scene,#lenses{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+#root{position:relative;z-index:1}
+.ambient,.app-shell:before,.panel-shine{display:none}
+body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","PingFang SC","Microsoft YaHei",sans-serif}
+.tool-panel,.flow div,.review-dialog{
+ background:var(--shine,linear-gradient(130deg,#ffffff21,transparent 48%)),var(--pane);
+ border:1px solid var(--rim);border-radius:28px;
+ box-shadow:inset 0 1px 2px #fffd,inset 0 -1px 3px #ffffff8a,0 18px 55px var(--depth),0 3px 9px #1325560d;
+ -webkit-backdrop-filter:blur(5px) saturate(125%);backdrop-filter:blur(5px) saturate(125%)}
+.file-card,.output-options label,.date-field input,.hero-bar,.privacy-pill,.feature-pills span,.panel-status,.save-image-button{
+ background:var(--shine,linear-gradient(155deg,#ffffff20,transparent)),var(--field);
+ border:1px solid var(--rim);box-shadow:inset 0 1px 1px #ffffff91,0 5px 14px #1f31670c;
+ -webkit-backdrop-filter:blur(15px);backdrop-filter:blur(15px)}
+.hero h1 .headline-accent{background-image:linear-gradient(115deg,var(--primary-strong),var(--accent))}
+.panel-status{border-radius:99px;padding:5px 11px}
+.file-card.has-file,.output-options label.selected{background:var(--shine,linear-gradient(135deg,var(--primary-soft),transparent)),var(--active);border-color:var(--primary);box-shadow:inset 0 1px 2px var(--rim),0 4px 15px #185bd222}
+.generate-button,.save-image-button{border-radius:100px;color:white;background:var(--shine,linear-gradient(#ffffff25,transparent)),linear-gradient(115deg,#0075ef,#3451dc);box-shadow:inset 0 2px 2px #ffffff87,0 8px 23px #134ce239;--glint:#ffffff42}
+.generate-button:disabled{background:linear-gradient(125deg,#1163cec9,#4b49d7b8);color:#fff;opacity:1;box-shadow:inset 0 1px 2px #ffffffba,0 5px 18px #2856be21}
+.review-dialog{background:var(--active);color:var(--text);backdrop-filter:blur(35px)}
+.review-dialog::backdrop{background:#0a183858;backdrop-filter:blur(7px)}
+@media(prefers-reduced-motion:no-preference){
+.file-card,.output-options label,.generate-button,.flow div,.save-image-button,.review-actions button{transition:scale .46s var(--spring),translate .46s var(--spring),border-color .24s,box-shadow .3s,background-color .24s}
+@media(hover:hover){.file-card:hover,.output-options label:hover,.generate-button:enabled:hover,.flow div:hover,.save-image-button:hover{scale:1.018;translate:0 -2px}
+.file-card:hover,.output-options label:hover{background:var(--shine,linear-gradient(transparent,transparent)),var(--active)}}
+.file-card:active,.output-options label:active,.generate-button:enabled:active,.save-image-button:active,.review-actions button:active{scale:.965;translate:0 0;transition-duration:.1s}
+.hero,.tool-panel,.how-it-works,.review-dialog[open],.image-result{animation:reveal .52s cubic-bezier(.2,.85,.23,1) both}
+.tool-panel{animation-delay:.06s}.how-it-works{animation-delay:.12s}
+@keyframes reveal{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{transition:none!important;animation:none!important}}
+.hero-bar{width:fit-content;margin-inline:auto;padding:9px 23px;min-height:0;border-radius:999px}
+@media(prefers-reduced-motion:no-preference){.tool-panel{animation-name:panelIn}}
+@keyframes panelIn{from{opacity:0}to{opacity:1}}
+.hero-signature{position:static;transform:none}.hero-bar{padding:11px 24px}
+#root :is(.generate-button,.save-image-button){
+ --surface:linear-gradient(110deg,#aff4ffed,#e6f5fffa 37%,#edddfff7 70%,#ffd9efed);
+ background:var(--shine,linear-gradient(transparent,transparent)),var(--surface);color:#405f80;border:1px solid #fffe;
+ box-shadow:inset 0 2px 3px #fff,0 7px 18px #3279c326,0 0 0 1px #458de949;
+ --glint:#ffffffcb;opacity:1
+}
+#root .generate-button:disabled{
+ --surface:linear-gradient(110deg,#e1faffb8,#ffffffcc 44%,#f6eeffd6 78%,#ffe8f2bd);
+ box-shadow:inset 0 1px 2px #fff,0 3px 12px #3d578718
+}
+/* 雾蓝色文字 */
+:root{--text:#435e76;--text-soft:#4b647a;--text-faint:#556e82;--primary:#5986a7;--primary-strong:#416887;--primary-soft:#86badb2e;--heading:#446783;--sky:#46759a}
+#root .hero h1{color:var(--heading);text-shadow:0 1px 6px #ffffff55}
+#root .hero h1 .headline-accent{background:none;color:var(--sky);-webkit-text-fill-color:currentColor}
+#root .hero h1 .headline-divider{color:var(--text-faint);opacity:.65}
+#root :is(.file-action,.file-icon,.hero-signature,.panel-status,.output-options .selected strong){color:var(--primary-strong)}
+#root .generate-button:disabled{color:#597188}
+#root :is(.generate-button,.save-image-button):enabled{color:#365c7b}
+@media(prefers-color-scheme:dark){
+ :root{--text:#e3effa;--text-soft:#cee2f1;--text-faint:#bdd5e9;--primary:#b1d9f4;--primary-strong:#c5e6ff;--heading:#eef7ff;--sky:#c8e9ff}
+ #root .hero h1{text-shadow:0 1px 7px #11253c55}
+ #root .review-dialog{background-color:#14284c}
+ #root .generate-button:disabled{color:#425c73}
+}
+#root .file-card.has-file .file-icon{background:#d0f2ef;color:#29665e;border-color:#99d7d1}
+#wallpaper{position:absolute;top:max(25px,env(safe-area-inset-top));right:max(16px,calc(50% - 410px));z-index:10;font:500 14px/1.5 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;color:#345571}
+#wallpaper summary,#wallpaper section{background:#f6fcffeb;border:1px solid #fffe;box-shadow:0 6px 25px #1633561a;backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px)}
+#wallpaper summary{display:flex;align-items:center;gap:6px;cursor:pointer;border-radius:30px;padding:9px 14px;list-style:none}
+#wallpaper summary::-webkit-details-marker{display:none}
+#wallpaper section{position:absolute;top:calc(100% + 10px);right:0;width:min(310px,100vw - 28px);padding:16px 18px;border-radius:23px;box-sizing:border-box;max-height:calc(100dvh - 94px);overflow:auto}
+#wallpaper section div{display:flex;justify-content:space-between;align-items:center}
+#wallpaper button{background:none;border:none;color:#246499;font:inherit;cursor:pointer;padding:6px 0}
+#wallpaper #wall-pick{display:block;width:100%;background:#daedff;border-radius:15px;padding:12px;margin:10px 0 18px;color:#275780}
+#wallpaper input[type=range]{width:100%;height:30px;accent-color:#5986a7;margin:6px 0 10px}
+#wallpaper small{font-size:12px}
+#wallpaper output{font-variant-numeric:tabular-nums}
+.custom-wall{--pane:#ffffffa8}
+.custom-wall .hero h1{background:#ffffffb8;border-radius:24px;padding:8px 10px;width:fit-content;margin:auto}
+@media(max-width:600px){#wallpaper{top:max(20px,env(safe-area-inset-top));right:12px}#wallpaper summary{font-size:12px;padding:9px 8px;gap:3px}}
+@media(max-width:359px){.hero-bar{margin-left:0}}
+@media(prefers-color-scheme:dark){#wallpaper{color:#dcecff}#wallpaper summary,#wallpaper section{background:#19314fee;border-color:#ffffff61}#wallpaper button{color:#b1ddff}.custom-wall{--pane:#07142cb8}.custom-wall .hero h1{background:#09152899}}
+#root .app-shell{min-height:0;padding-bottom:0}
+#root .hero-bar{margin-inline:auto}
+#root .hero h1{overflow-wrap:anywhere;max-width:100%;box-sizing:border-box;white-space:normal;text-wrap:balance}
+#wallpaper{position:relative;inset:auto;width:fit-content;margin:clamp(24px,5vh,54px) auto max(28px,env(safe-area-inset-bottom));scroll-margin-bottom:16px}
+#wallpaper summary{width:fit-content;margin:auto;padding:10px 16px;font-size:14px}
+#wallpaper section{position:static;margin:12px auto 0;max-height:none;width:min(348px,100vw - 28px)}
+#wallpaper #wall-title{box-sizing:border-box;display:block;width:100%;padding:10px 12px;color:inherit;background:#ffffff40;border:1px solid #789bbb80;border-radius:12px;font-size:16px;margin:4px 0 14px}
+#wallpaper .wall-heading{padding-top:10px;border-top:1px solid #789bbb45}
+@media(prefers-color-scheme:dark){#wallpaper #wall-title{background:#0002}}

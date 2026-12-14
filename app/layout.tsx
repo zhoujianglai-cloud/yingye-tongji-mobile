@@ -31,7 +31,17 @@ export async function generateMetadata(): Promise<Metadata> {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="zh-CN">
-      <body>{children}</body>
+      <head><link rel="stylesheet" href="/glass36.css" /></head>
+      <body>
+        <div id="root">{children}</div>
+        <canvas id="scene" aria-hidden="true" />
+        <canvas id="lenses" aria-hidden="true" />
+        <script type="module" src="/glass36.js" />
+      </body>
     </html>
   );
 }
+
+
+
+

@@ -1,4 +1,21 @@
-# vinext-starter
+# 营业额统计工具 V36
+
+在浏览器中合并钉钉收银记录与日流水，核对门店数据，导出 Excel 或高清长图。表格在浏览器本地处理。
+
+[在线使用](https://yingye-tongji-mobile.zhoujianglai.chatgpt.site) · [下载 V36 自部署 ZIP](https://github.com/zhoujianglai-cloud/yingye-tongji-mobile/releases/download/v36/yingye-tongji-v36.zip)
+
+## 自部署
+
+1. 下载并解压上方 ZIP，保留目录结构。
+2. 将 index.html、favicon.svg 和 assets 文件夹一起上传到静态网站根目录或子目录。
+3. 通过 HTTPS 打开页面。无需 Node.js 或数据库。升级前请备份旧站。
+
+在统计卡片下方打开「背景设置」可修改主标题、更换背景并调整模糊度。默认背景为日出云海，模糊度为 50%。设置只保存在当前浏览器，可分别恢复标题和背景。
+
+## 源码开发
+
+以下为项目所用 Vinext 框架的开发说明。
+
 
 A clean full-stack starter running on
 [vinext](https://github.com/cloudflare/vinext), with optional Cloudflare D1 and
@@ -98,3 +115,4 @@ actions tied to the current ChatGPT user. Leave public content anonymous.
 
 - [vinext Documentation](https://github.com/cloudflare/vinext)
 - [Drizzle D1 Guide](https://orm.drizzle.team/docs/get-started/d1-new)
+
